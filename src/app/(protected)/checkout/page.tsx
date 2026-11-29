@@ -1,3 +1,8 @@
+import { Suspense } from "react";
+import { LoaderCircle } from "lucide-react";
+
+import CheckoutContent from "@/features/checkout/components/checkout-content";
+
 export default function CheckoutPage() {
   return (
     <main className="min-h-screen bg-[#F8F6F0] px-4 py-8 sm:px-6 lg:px-8">
@@ -9,7 +14,15 @@ export default function CheckoutPage() {
         </header>
 
         <section aria-label="Konten checkout" className="rounded-2xl border border-[#E5E1D6] bg-white p-5 shadow-sm sm:p-8">
-          <div className="min-h-[240px]">{/* Konten checkout akan ditambahkan pada tahap berikut */}</div>
+          <Suspense
+            fallback={
+              <div className="flex min-h-[240px] items-center justify-center">
+                <LoaderCircle className="size-8 animate-spin text-[#55745B]" />
+              </div>
+            }
+          >
+            <CheckoutContent />
+          </Suspense>
         </section>
       </div>
     </main>
