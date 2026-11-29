@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { Suspense } from "react";
 
 import ProductsClient from "./ProductsClient";
 
@@ -31,7 +32,7 @@ function isProductPaginationMeta(value: unknown): value is ProductPaginationMeta
   );
 }
 
-export default async function ProductsPage() {
+async function ProductsContent() {
   await connection();
 
   let initialProducts: Product[] = [];
@@ -75,4 +76,33 @@ export default async function ProductsPage() {
   }
 
   return <ProductsClient initialProducts={initialProducts} initialCategories={initialCategories} initialMeta={initialMeta} />;
+}
+
+export default function ProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F8F6F0]">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+            <div className="animate-pulse space-y-6">
+              <div className="h-8 w-48 rounded bg-[#D9D8CE]" />
+              <div className="h-4 w-72 max-w-full rounded bg-[#D9D8CE]" />
+
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, index) => (
+                  <div key={index} className="space-y-3">
+                    <div className="aspect-[3/4] rounded-lg bg-[#D9D8CE]" />
+                    <div className="h-4 w-3/4 rounded bg-[#D9D8CE]" />
+                    <div className="h-4 w-1/2 rounded bg-[#D9D8CE]" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <ProductsContent />
+    </Suspense>
+  );
 }

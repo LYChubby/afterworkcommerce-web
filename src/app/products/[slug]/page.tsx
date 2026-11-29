@@ -1,9 +1,13 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+
 import { fetchProductApi } from "@/features/products/services/product-api";
+
 import ProductGallery from "./ProductGallery";
 import ProductPurchase from "./ProductPurchase";
+
 import type { Product } from "@/types/product";
 
 type ProductDetailPageProps = {
@@ -37,7 +41,7 @@ export async function generateMetadata({ params }: ProductDetailPageProps) {
   }
 }
 
-export default async function ProductDetailPage({ params }: ProductDetailPageProps) {
+async function ProductDetailContent({ params }: ProductDetailPageProps) {
   await connection();
 
   const { slug } = await params;
@@ -115,5 +119,32 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
         )}
       </div>
     </main>
+  );
+}
+
+export default function ProductDetailPage({ params }: ProductDetailPageProps) {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#F8F6F0]">
+          <div className="mx-auto max-w-7xl animate-pulse px-4 py-8 sm:px-6 lg:px-8">
+            <div className="h-4 w-36 rounded bg-[#D9D8CE]" />
+
+            <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-2">
+              <div className="aspect-square rounded-lg bg-[#D9D8CE]" />
+
+              <div className="space-y-5">
+                <div className="h-8 w-3/4 rounded bg-[#D9D8CE]" />
+                <div className="h-4 w-1/3 rounded bg-[#D9D8CE]" />
+                <div className="h-6 w-1/2 rounded bg-[#D9D8CE]" />
+                <div className="h-32 rounded-lg bg-[#D9D8CE]" />
+              </div>
+            </div>
+          </div>
+        </main>
+      }
+    >
+      <ProductDetailContent params={params} />
+    </Suspense>
   );
 }
