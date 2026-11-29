@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -10,10 +10,11 @@ import { CartService, CartServiceError } from "@/features/cart/services/cart-ser
 import { getAddresses } from "@/features/addresses/services/address-service";
 import { getProduct, ProductServiceError } from "@/features/products/services/product-service";
 import { ShippingService, ShippingServiceError } from "@/features/shipping/services/shipping-service";
+import { MidtransSnapLoader } from "@/features/payment/components/midtrans-snap-loader";
 import { PaymentService, PaymentServiceError } from "@/features/payment/services/payment-service";
-import type { CreatePaymentResponse } from "@/types/payment";
-
 import { CheckoutService, CheckoutServiceError } from "@/features/checkout/services/checkout-service";
+
+import type { CreatePaymentResponse } from "@/types/payment";
 import type { CheckoutPayload, Order } from "@/types/order";
 import type { Address } from "@/types/address";
 import type { CartItem } from "@/types/cart";
@@ -137,6 +138,11 @@ export default function CheckoutContent() {
   const [payment, setPayment] = useState<CreatePaymentResponse | null>(null);
   const [isPaymentLoading, setIsPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  // Midtrans Snap state
+  const [isSnapReady, setIsSnapReady] = useState(false);
+  const [snapError, setSnapError] = useState<string | null>(null);
+  const [snapMessage, setSnapMessage] = useState<string | null>(null);
 
   // Load checkout items
   useEffect(() => {
@@ -439,8 +445,59 @@ export default function CheckoutContent() {
     }
   }
 
+  // Midtrans Snap callbacks
+  const handleSnapReady = useCallback(() => {
+    setIsSnapReady(true);
+    setSnapError(null);
+  }, []);
+
+  const handleSnapLoadError = useCallback((error: Error) => {
+    setIsSnapReady(false);
+    setSnapError(error.message);
+  }, []);
+
+  const handleOpenSnap = useCallback(() => {
+    if (!payment?.snap_token) {
+      setSnapError("Snap Token pembayaran tidak tersedia.");
+      return;
+    }
+
+    if (!window.snap) {
+      setSnapError("Midtrans Snap belum siap. Silakan coba kembali.");
+      return;
+    }
+
+    setSnapError(null);
+    setSnapMessage(null);
+
+    try {
+      window.snap.pay(payment.snap_token, {
+        language: "id",
+
+        onSuccess: () => {
+          setSnapMessage("Pembayaran berhasil dikirim. Kami sedang memverifikasi status pembayaran Anda.");
+        },
+
+        onPending: () => {
+          setSnapMessage("Pembayaran belum selesai. Silakan ikuti instruksi pembayaran yang ditampilkan.");
+        },
+
+        onError: () => {
+          setSnapMessage("Terjadi kendala saat memproses pembayaran. Silakan periksa kembali instruksi pembayaran.");
+        },
+
+        onClose: () => {
+          setSnapMessage("Jendela pembayaran ditutup. Anda masih dapat melanjutkan pembayaran melalui tombol Bayar Sekarang.");
+        },
+      });
+    } catch {
+      setSnapError("Gagal membuka jendela pembayaran Midtrans.");
+    }
+  }, [payment]);
+
   return (
     <main className="min-h-screen bg-[#F8F5EF] pb-12">
+      {createdOrder && payment && <MidtransSnapLoader onReady={handleSnapReady} onError={handleSnapLoadError} />}
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-8">
@@ -540,7 +597,38 @@ export default function CheckoutContent() {
                     <p className="mt-1 text-sm font-semibold text-[#344735]">{formatCurrency(payment.gross_amount)}</p>
                   </div>
 
-                  <p className="mt-3 text-xs leading-relaxed text-[#66715E]">Pembayaran telah diinisialisasi. Proses membuka halaman pembayaran akan dilanjutkan pada tahap integrasi Snap.</p>
+                  {snapError && (
+                    <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3">
+                      <p className="text-sm text-red-700">{snapError}</p>
+                    </div>
+                  )}
+
+                  {snapMessage && (
+                    <div className="mt-4 rounded-xl border border-[#D8DCCF] bg-[#F4F6F0] p-3">
+                      <p className="text-sm leading-relaxed text-[#53634D]">{snapMessage}</p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleOpenSnap}
+                    disabled={!isSnapReady || !payment.snap_token}
+                    className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#344735] px-5 py-3.5 text-sm font-medium text-white transition hover:bg-[#263627] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {!isSnapReady ? (
+                      <>
+                        <LoaderCircle className="h-4 w-4 animate-spin" />
+                        Memuat Pembayaran...
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag className="h-4 w-4" />
+                        Bayar Sekarang
+                      </>
+                    )}
+                  </button>
+
+                  <p className="mt-3 text-center text-xs leading-relaxed text-[#99978F]">Pembayaran diproses secara aman melalui Midtrans.</p>
                 </div>
               )}
             </div>
