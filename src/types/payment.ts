@@ -16,7 +16,10 @@ export interface Payment {
 }
 
 export interface CreatePaymentResponse {
-  payment: Payment;
+  payment_uuid: string;
+  provider_order_id: string;
+  gross_amount: number;
+  status: string;
   snap_token: string | null;
   redirect_url: string | null;
 }
