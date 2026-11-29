@@ -10,6 +10,8 @@ import { CartService, CartServiceError } from "@/features/cart/services/cart-ser
 import { getAddresses } from "@/features/addresses/services/address-service";
 import { getProduct, ProductServiceError } from "@/features/products/services/product-service";
 import { ShippingService, ShippingServiceError } from "@/features/shipping/services/shipping-service";
+import { PaymentService, PaymentServiceError } from "@/features/payment/services/payment-service";
+import type { CreatePaymentResponse } from "@/types/payment";
 
 import { CheckoutService, CheckoutServiceError } from "@/features/checkout/services/checkout-service";
 import type { CheckoutPayload, Order } from "@/types/order";
@@ -130,6 +132,11 @@ export default function CheckoutContent() {
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+
+  // Payment initialization state
+  const [payment, setPayment] = useState<CreatePaymentResponse | null>(null);
+  const [isPaymentLoading, setIsPaymentLoading] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Load checkout items
   useEffect(() => {
@@ -352,66 +359,83 @@ export default function CheckoutContent() {
   // Checkout total (product + shipping)
   const checkoutTotal = productTotal + shippingFee;
 
-  // Create pending order
+  // Create order and initialize payment
   async function handleCreateOrder() {
-    if (isSubmittingOrder) return;
+    if (isSubmittingOrder || isPaymentLoading || payment) return;
 
     setOrderError(null);
+    setPaymentError(null);
 
-    // Validate selected address
-    if (!selectedAddress) {
-      setOrderError("Silakan pilih alamat pengiriman terlebih dahulu.");
+    let order = createdOrder;
+
+    // Create order only if it hasn't been created yet.
+    // This prevents duplicate orders when payment initialization fails.
+    if (!order) {
+      if (!selectedAddress) {
+        setOrderError("Silakan pilih alamat pengiriman terlebih dahulu.");
+        return;
+      }
+
+      if (!selectedShipping) {
+        setOrderError("Silakan pilih layanan pengiriman terlebih dahulu.");
+        return;
+      }
+
+      if (!preview || preview.items.length === 0) {
+        setOrderError("Tidak ada produk yang dapat diproses.");
+        return;
+      }
+
+      const payload: CheckoutPayload =
+        preview.source === "direct"
+          ? {
+              source: "direct",
+              items: preview.items.map((item) => ({
+                variant_uuid: item.variantUuid,
+                quantity: item.quantity,
+              })),
+              address_uuid: selectedAddress.uuid,
+              shipping_quote_uuid: selectedShipping.quote_uuid,
+            }
+          : {
+              source: "cart",
+              items: preview.items.map((item) => ({
+                variant_uuid: item.variantUuid,
+              })),
+              address_uuid: selectedAddress.uuid,
+              shipping_quote_uuid: selectedShipping.quote_uuid,
+            };
+
+      setIsSubmittingOrder(true);
+
+      try {
+        order = await CheckoutService.createOrder(payload);
+        setCreatedOrder(order);
+      } catch (error) {
+        setOrderError(error instanceof CheckoutServiceError ? error.message : error instanceof Error ? error.message : "Gagal membuat pesanan. Silakan coba kembali.");
+        setIsSubmittingOrder(false);
+        return;
+      } finally {
+        setIsSubmittingOrder(false);
+      }
+    }
+
+    // Initialize payment for the existing order
+    if (!order) {
+      setOrderError("Data order tidak ditemukan.");
       return;
     }
 
-    // Validate selected shipping service
-    if (!selectedShipping) {
-      setOrderError("Silakan pilih layanan pengiriman terlebih dahulu.");
-      return;
-    }
-
-    // Validate checkout preview
-    if (!preview || preview.items.length === 0) {
-      setOrderError("Tidak ada produk yang dapat diproses.");
-      return;
-    }
-
-    // Validate shipping quote
-    if (!selectedShipping.quote_uuid) {
-      setOrderError("Quote pengiriman tidak valid. Silakan pilih ulang layanan.");
-      return;
-    }
-
-    const payload: CheckoutPayload =
-      preview.source === "direct"
-        ? {
-            source: "direct",
-            items: preview.items.map((item) => ({
-              variant_uuid: item.variantUuid,
-              quantity: item.quantity,
-            })),
-            address_uuid: selectedAddress.uuid,
-            shipping_quote_uuid: selectedShipping.quote_uuid,
-          }
-        : {
-            source: "cart",
-            items: preview.items.map((item) => ({
-              variant_uuid: item.variantUuid,
-            })),
-            address_uuid: selectedAddress.uuid,
-            shipping_quote_uuid: selectedShipping.quote_uuid,
-          };
-
-    setIsSubmittingOrder(true);
+    setIsPaymentLoading(true);
 
     try {
-      const order = await CheckoutService.createOrder(payload);
+      const paymentResponse = await PaymentService.createPayment(order.uuid);
 
-      setCreatedOrder(order);
+      setPayment(paymentResponse);
     } catch (error) {
-      setOrderError(error instanceof CheckoutServiceError ? error.message : error instanceof Error ? error.message : "Gagal membuat pesanan. Silakan coba kembali.");
+      setPaymentError(error instanceof PaymentServiceError ? error.message : error instanceof Error ? error.message : "Gagal menginisialisasi pembayaran.");
     } finally {
-      setIsSubmittingOrder(false);
+      setIsPaymentLoading(false);
     }
   }
 
@@ -453,7 +477,7 @@ export default function CheckoutContent() {
           </div>
         )}
 
-        {/* Order created successfully */}
+        {/* Order and Payment Status */}
         {!isLoading && !errorMessage && createdOrder && (
           <div className="mx-auto max-w-xl rounded-2xl border border-[#D8DCCF] bg-white p-6 text-center sm:p-8">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#E8EFE3]">
@@ -464,8 +488,9 @@ export default function CheckoutContent() {
 
             <h2 className="mt-2 text-2xl font-semibold text-[#344735]">Pesanan Anda berhasil dibuat</h2>
 
-            <p className="mt-3 text-sm leading-relaxed text-[#77766F]">Pesanan sudah tercatat. Tahap pembayaran akan dilanjutkan setelah integrasi pembayaran tersedia.</p>
+            <p className="mt-3 text-sm leading-relaxed text-[#77766F]">Pesanan sudah tercatat. Kami sedang menyiapkan informasi pembayaran untuk pesanan Anda.</p>
 
+            {/* Order Information */}
             <div className="mt-6 rounded-xl bg-[#F8F5EF] p-5 text-left">
               <div>
                 <p className="text-xs text-[#77766F]">Nomor Order</p>
@@ -491,12 +516,68 @@ export default function CheckoutContent() {
               )}
 
               <div className="mt-4 border-t border-[#E8E1D5] pt-4">
-                <p className="text-xs text-[#77766F]">Status Pesanan</p>
+                <p className="text-xs text-[#77766F]">Status Order</p>
+
                 <p className="mt-1 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">{createdOrder.status}</p>
               </div>
+
+              {/* Payment Information */}
+              {payment && (
+                <div className="mt-4 border-t border-[#E8E1D5] pt-4">
+                  <p className="text-xs text-[#77766F]">Status Inisialisasi Pembayaran</p>
+
+                  <p className="mt-1 inline-flex rounded-full bg-[#E8EFE3] px-3 py-1 text-xs font-medium text-[#53634D]">{payment.status}</p>
+
+                  <div className="mt-3">
+                    <p className="text-xs text-[#77766F]">Provider Order ID</p>
+
+                    <p className="mt-1 break-all text-sm font-medium text-[#344735]">{payment.provider_order_id}</p>
+                  </div>
+
+                  <div className="mt-3">
+                    <p className="text-xs text-[#77766F]">Nominal Pembayaran</p>
+
+                    <p className="mt-1 text-sm font-semibold text-[#344735]">{formatCurrency(payment.gross_amount)}</p>
+                  </div>
+
+                  <p className="mt-3 text-xs leading-relaxed text-[#66715E]">Pembayaran telah diinisialisasi. Proses membuka halaman pembayaran akan dilanjutkan pada tahap integrasi Snap.</p>
+                </div>
+              )}
             </div>
 
-            <p className="mt-5 text-xs leading-relaxed text-[#77766F]">Stok produk telah diproses melalui sistem reservasi backend. Jangan membuat pesanan baru untuk pesanan yang sama.</p>
+            {/* Payment Error */}
+            {paymentError && (
+              <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left">
+                <p className="text-sm font-medium text-amber-800">Pembayaran belum berhasil diinisialisasi</p>
+
+                <p className="mt-1 text-sm text-amber-700">{paymentError}</p>
+
+                <button
+                  type="button"
+                  onClick={handleCreateOrder}
+                  disabled={isPaymentLoading || isSubmittingOrder}
+                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#344735] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#263627] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isPaymentLoading ? (
+                    <>
+                      <LoaderCircle className="h-4 w-4 animate-spin" />
+                      Menginisialisasi Pembayaran...
+                    </>
+                  ) : (
+                    "Coba Inisialisasi Pembayaran Lagi"
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* Payment Loading */}
+            {isPaymentLoading && (
+              <div className="mt-5 flex items-center justify-center gap-3 rounded-xl bg-[#F4F6F0] p-4">
+                <LoaderCircle className="h-5 w-5 animate-spin text-[#66715E]" />
+
+                <p className="text-sm text-[#53634D]">Menginisialisasi pembayaran...</p>
+              </div>
+            )}
 
             <Link href="/" className="mt-6 inline-flex w-full items-center justify-center rounded-xl bg-[#344735] px-5 py-3.5 text-sm font-medium text-white transition hover:bg-[#263627]">
               Kembali ke Beranda
